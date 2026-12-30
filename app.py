@@ -253,6 +253,37 @@ def build_page_data() -> dict[str, Any]:
 
 PAGE_DATA = build_page_data()
 
+PAPER_URL = "https://csjournals.com/IJCSC/PDF%2017-2/37.%20Ravi.pdf"
+PAPER_CITATION = (
+    "Ravi, Verma, V., & Sonu. (2026). Comparative Analysis of Machine Learning "
+    "Algorithms for Brain Stroke Risk Prediction. International Journal of "
+    "Computer Science & Communication, 17(2), 388\u2013401."
+)
+PAPER = {
+    "title": "Comparative Analysis of Machine Learning Algorithms for Brain Stroke Risk Prediction",
+    "journal": "International Journal of Computer Science & Communication",
+    "volume": "17",
+    "issue": "2",
+    "pages": "388\u2013401",
+    "year": "2026",
+    "url": PAPER_URL,
+    "citation": PAPER_CITATION,
+}
+RESEARCHER = {
+    "name": "Ravi Dhiman",
+    "role": "AI/ML & full-stack developer",
+    "programme": "MCA (Artificial Intelligence & Machine Learning)",
+    "roll_no": "245101",
+    "university": "Chaudhary Ranbir Singh University, Jind, Haryana",
+    "supervisors": "Dr. Vishal Verma and Mr. Sonu",
+    "email": "ravidhiman8673@gmail.com",
+    "github": "https://github.com/raviidhiman",
+    "linkedin": "https://www.linkedin.com/in/raviidhiman",
+    "portfolio": "https://raviidhiman.onrender.com",
+    "avatar": "ravi-dhiman.jpg",
+}
+PAGE_DATA.update(paper=PAPER, researcher=RESEARCHER)
+
 
 def _render_page(
     *,
@@ -374,6 +405,8 @@ def api_model_info():
         research_only=True,
         disclaimer=DISCLAIMER,
         dataset=service.dataset,
+        paper=PAGE_DATA["paper"],
+        researcher=PAGE_DATA["researcher"],
         models=PAGE_DATA["models"],
         chart_metrics=PAGE_DATA["chart_metrics"],
         feature_importance=[

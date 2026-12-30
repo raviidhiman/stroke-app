@@ -8,13 +8,15 @@ Built from the MCA dissertation *Comparative Analysis of Machine Learning Algori
 
 ## What the app does
 
+- **Results-first landing page** — the switchable model-comparison graph and the full metrics table appear before the assessment form, so a visitor sees the research findings immediately; the hero, nav, mobile menu and every section link straight to the paper or the check.
 - **One profile, three reads** — the Random Forest result is shown first (best overall accuracy), followed by Logistic Regression and SVM, each with its probability, default 0.5-threshold flag and test-set metrics.
 - **Consensus summary** — says plainly whether 0, 1–2 or all 3 models flagged the profile rather than hiding disagreement behind a single score.
 - **Sliders synced to number inputs**, inline help, server-side validation with an accessible error summary, and three loadable example profiles.
-- **Context, not a verdict** — compares age, glucose and BMI with study medians and lists the selected risk factors. It also names what the ten fields cannot see.
+- **Common reference ranges beside medical fields** — the form labels glucose, BMI, blood pressure, heart disease and age with plain-language adult reference guidance, and an interactive rail shows where an entered value sits. These ranges are educational context only: they are not diagnostic thresholds and are not model inputs. Values outside a reference range still score normally (subject to the study input limits).
+- **Researcher and paper layer** — a dedicated paper feature with a direct IJCSC PDF link and copyable citation, plus an About section with Ravi Dhiman's public profile, GitHub, LinkedIn, portfolio and email contact.
 - **Honest model comparison** — switchable bar chart and full metrics table, including stroke-class recall, stroke-class F1, false alarms and the confusion counts behind them.
 - **Data transparency** — class balance before SMOTE, after SMOTE and in the untouched test set, plus the Random Forest's actual impurity-based feature importances.
-- **Useful extras** — print/PDF report view, copyable citation, one-click example profiles, opt-in saved checks (up to five, stored only in the browser's `localStorage`, never sent to the server), and a JSON API.
+- **Useful extras** — print/PDF report view, copyable citation, one-click example profiles, opt-in saved checks (up to five, stored only in the browser's `localStorage`, never sent to the server), mobile navigation, reading progress and active-section highlighting, and a JSON API.
 - **No accounts, no database** — form inputs are scored in memory and are not stored on the server. No JavaScript is required to submit the form or get a result.
 
 ## Model results from the saved artifact
@@ -150,7 +152,8 @@ model.joblib            saved models, scaler, encoders, caps, columns
 brain_stroke_dataset.csv  4,981-record Kaggle stroke dataset
 templates/index.html    single-page report and assessment UI
 static/styles.css       visual system, responsive layout, print report CSS
-static/app.js           sliders, examples, metric chart, saved checks, copy/print
+static/app.js           sliders, reference rails, mobile menu, scroll state, chart, saved checks
+static/ravi-dhiman.jpg  public GitHub avatar used in the researcher profile
 static/favicon.svg      favicon
 tests/test_app.py       pytest regression suite
 Procfile                Render start command
@@ -162,6 +165,16 @@ Procfile                Render start command
 - Saved checks are opt-in and live only in the current browser under `stroke-risk-lab:checks:v1`; **Clear all** removes them. They are not sent to the server.
 - Responses send a restrictive Content-Security-Policy, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, a referrer policy and `Cache-Control: no-store` on non-static responses. Requests are capped at 32 KB.
 - Google Fonts (Bricolage Grotesque and Instrument Sans) are loaded from Google's font CDN; the page falls back to system fonts if they are unavailable.
+
+## Researcher links
+
+- Paper: <https://csjournals.com/IJCSC/PDF%2017-2/37.%20Ravi.pdf>
+- GitHub: <https://github.com/raviidhiman>
+- LinkedIn: <https://www.linkedin.com/in/raviidhiman>
+- Portfolio: <https://raviidhiman.onrender.com>
+- Email: <ravidhiman8673@gmail.com>
+
+The LinkedIn URL comes from Ravi's public profile listing; confirm it and the contact email with Ravi before wider promotion.
 
 ## Citation
 

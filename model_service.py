@@ -77,6 +77,10 @@ NUMERIC_FIELDS: list[dict[str, Any]] = [
         "default": 50,
         "decimals": 0,
         "help": "This demo is limited to adult profiles aged 18 to 82.",
+        "reference": {
+            "badge": "Study adults: 18\u201382",
+            "kind": "age",
+        },
     },
     {
         "key": "avg_glucose_level",
@@ -89,9 +93,20 @@ NUMERIC_FIELDS: list[dict[str, Any]] = [
         "default": 95,
         "decimals": 1,
         "help": (
-            "Use the average from a recent blood test. The model caps values "
-            "above 168.8 mg/dL at the study limit before scoring."
+            "Use the average from a recent blood test. Common adult fasting "
+            "reference: 70\u201399 mg/dL; 100\u2013125 mg/dL is often classified as "
+            "prediabetes and 126 mg/dL or higher as diabetes on repeat testing. "
+            "The model caps values above 168.8 mg/dL at the study limit."
         ),
+        "reference": {
+            "badge": "Common fasting range: 70\u201399 mg/dL",
+            "kind": "glucose",
+            "band_low": 70,
+            "band_high": 99,
+            "low_label": "Within range",
+            "high_label": "Above range",
+            "below_label": "Below range",
+        },
     },
     {
         "key": "bmi",
@@ -104,9 +119,20 @@ NUMERIC_FIELDS: list[dict[str, Any]] = [
         "default": 26,
         "decimals": 1,
         "help": (
-            "Weight in kilograms divided by height in metres squared. Values "
-            "above 41.1 are capped at the study limit before scoring."
+            "Weight in kilograms divided by height in metres squared. Common "
+            "WHO adult reference: under 18.5 is underweight, 18.5\u201324.9 is "
+            "healthy, and 25.0 or above is overweight. Values above 41.1 are "
+            "capped at the study limit before scoring."
         ),
+        "reference": {
+            "badge": "Healthy adult range: 18.5\u201324.9",
+            "kind": "bmi",
+            "band_low": 18.5,
+            "band_high": 24.9,
+            "low_label": "Within range",
+            "high_label": "Above range",
+            "below_label": "Below range",
+        },
     },
 ]
 
@@ -168,11 +194,13 @@ BINARY_FIELDS: list[dict[str, Any]] = [
         "key": "hypertension",
         "label": "High blood pressure",
         "help": "Diagnosed high blood pressure, or taking medication for it.",
+        "reference": "Usual normal BP: under 120/80 mm Hg",
     },
     {
         "key": "heart_disease",
         "label": "Heart disease",
         "help": "Any diagnosed heart condition, including atrial fibrillation.",
+        "reference": "No diagnosed heart condition = No",
     },
 ]
 
@@ -566,6 +594,7 @@ class StrokeRiskService:
                 "label": "Age",
                 "value": f"{age:g} years",
                 "median": f"{medians['age']:.0f} years",
+                "reference": "The study includes adults aged 18\u201382; risk rises with age.",
                 "note": (
                     f"In this dataset, stroke cases had a median age of "
                     f"{stroke_medians['age']:.0f}, compared with "
@@ -588,6 +617,7 @@ class StrokeRiskService:
                 "label": "Average glucose",
                 "value": f"{glucose:g} mg/dL",
                 "median": f"{medians['avg_glucose_level']:.1f} mg/dL",
+                "reference": "Common adult fasting reference: 70\u201399 mg/dL.",
                 "note": glucose_note,
             }
         )
@@ -604,6 +634,7 @@ class StrokeRiskService:
                 "label": "BMI",
                 "value": f"{bmi:g} kg/m²",
                 "median": f"{medians['bmi']:.1f} kg/m²",
+                "reference": "WHO adult healthy range: 18.5\u201324.9 kg/m².",
                 "note": bmi_note,
             }
         )

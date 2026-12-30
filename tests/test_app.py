@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import app as stroke_app  # noqa: E402
-from model_service import ValidationError  # noqa: E402
+from model_service import NUMERIC_FIELDS, ValidationError  # noqa: E402
 
 
 PROFILE_A = {
@@ -84,6 +84,99 @@ def test_home_page_renders_research_demo(client):
     assert "no-js" in html
     assert "/static/app.js" in html
     assert "/static/styles.css" in html
+
+
+def test_home_surfaces_paper_researcher_and_contact_links(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    paper_url = "https://csjournals.com/IJCSC/PDF%2017-2/37.%20Ravi.pdf"
+
+    assert html.count(paper_url) >= 5
+    assert 'class="nav-paper"' in html
+    assert 'class="hero-paper"' in html
+    assert "Read the research paper (PDF)" in html
+    assert "Comparative Analysis of Machine Learning Algorithms for Brain Stroke Risk Prediction" in html
+    assert "Published in IJCSC" in html
+
+    assert "Ravi Dhiman" in html
+    assert "AI/ML &amp; full-stack developer" in html
+    assert "Chaudhary Ranbir Singh University, Jind, Haryana" in html
+    assert "Dr. Vishal Verma and Mr. Sonu" in html
+    assert "245101" in html
+    assert 'src="/static/ravi-dhiman.jpg"' in html
+    assert 'alt="Portrait of Ravi Dhiman"' in html
+
+    for url in (
+        "https://github.com/raviidhiman",
+        "https://www.linkedin.com/in/raviidhiman",
+        "https://raviidhiman.onrender.com",
+    ):
+        assert f'href="{url}"' in html
+    assert 'href="mailto:ravidhiman8673@gmail.com"' in html
+    assert 'id="contact"' in html
+    assert 'target="_blank" rel="noopener noreferrer"' in html
+
+    avatar = client.get("/static/ravi-dhiman.jpg")
+    assert avatar.status_code == 200
+    assert avatar.mimetype == "image/jpeg"
+    assert len(avatar.data) > 10_000
+
+
+def test_results_graph_appears_before_assessment_on_landing(client):
+    html = client.get("/").get_data(as_text=True)
+    assert html.index('id="models"') < html.index('id="assessment"')
+    assert html.index('id="assessment"') < html.index('id="research"') < html.index('id="about"')
+    assert "View results graph" in html
+    assert 'href="#models"' in html
+    assert "Three algorithms, read side by side." in html
+
+
+def test_reference_ranges_are_shown_as_context_not_diagnosis(client):
+    html = client.get("/").get_data(as_text=True)
+    assert "Common fasting range: 70–99 mg/dL" in html
+    assert "Healthy adult range: 18.5–24.9" in html
+    assert "Study adults: 18–82" in html
+    assert "Usual normal BP: under 120/80 mm Hg" in html
+    assert "No diagnosed heart condition = No" in html
+    assert "Common ranges are context only." in html
+    assert "do not change how the models score the ten study fields" in html
+    assert 'class="ref-rail js-only" data-ref-for="avg_glucose_level"' in html
+    assert 'data-ref-low="70" data-ref-high="99"' in html
+    assert 'data-ref-for="bmi"' in html
+    assert 'data-ref-low="18.5" data-ref-high="24.9"' in html
+    assert 'data-ref-for="age"' not in html  # age has a study range, no healthy band
+    assert "under 18.5 is underweight" in html
+
+
+def test_reference_metadata_does_not_change_model_context_or_inputs(client):
+    by_key = {field["key"]: field for field in NUMERIC_FIELDS}
+    glucose = by_key["avg_glucose_level"]["reference"]
+    bmi = by_key["bmi"]["reference"]
+    age = by_key["age"]["reference"]
+    assert (glucose["band_low"], glucose["band_high"], glucose["kind"]) == (70, 99, "glucose")
+    assert (bmi["band_low"], bmi["band_high"], bmi["kind"]) == (18.5, 24.9, "bmi")
+    assert "band_low" not in age and age["badge"] == "Study adults: 18–82"
+
+    # Range guidance is contextual only: the model still sees the original values.
+    response = client.post("/api/predict", json=PROFILE_A)
+    data = response.get_json()
+    assert response.status_code == 200
+    assert data["input"]["avg_glucose_level"] == 86.0
+    assert data["input"]["bmi"] == 22.4
+    context = {row["label"]: row for row in data["context"]}
+    assert "70–99" in context["Average glucose"]["reference"]
+    assert "18.5–24.9" in context["BMI"]["reference"]
+    assert "18–82" in context["Age"]["reference"]
+    assert all(row.get("reference") for row in data["context"])
+
+    # Out-of-reference values are still scored and never rejected for that reason.
+    payload = dict(PROFILE_B)
+    payload["avg_glucose_level"] = "60"
+    payload["bmi"] = "45"
+    out_of_range = client.post("/api/predict", json=payload)
+    assert out_of_range.status_code == 200
+    assert out_of_range.get_json()["input"]["avg_glucose_level"] == 60.0
 
 
 def test_home_security_headers(client):

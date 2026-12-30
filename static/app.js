@@ -33,6 +33,57 @@
     .map((key) => document.getElementById(key))
     .filter(Boolean);
   const ranges = $$(".range[data-sync]");
+  const refRails = $$(".ref-rail[data-ref-for]");
+
+  function percentBetween(value, min, max) {
+    if (!Number.isFinite(max) || max === min) return 0;
+    return Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
+  }
+
+  function updateReferenceRail(key) {
+    const rail = refRails.find((item) => item.dataset.refFor === key);
+    if (!rail) return;
+    const input = document.getElementById(key);
+    const min = Number(rail.dataset.refMin);
+    const max = Number(rail.dataset.refMax);
+    const low = Number(rail.dataset.refLow);
+    const high = Number(rail.dataset.refHigh);
+    const marker = $(".ref-rail-marker", rail);
+    const band = $(".ref-rail-band", rail);
+    const status = $(".ref-rail-status", rail);
+
+    if (band) {
+      const bandStart = percentBetween(low, min, max);
+      const bandEnd = percentBetween(high, min, max);
+      band.style.left = `${bandStart}%`;
+      band.style.width = `${Math.max(0, bandEnd - bandStart)}%`;
+    }
+    if (!marker || !input) return;
+
+    const raw = input.value;
+    const numeric = Number(raw);
+    if (raw === "" || !Number.isFinite(numeric)) {
+      rail.dataset.state = "idle";
+      marker.style.left = "50%";
+      marker.style.visibility = "hidden";
+      if (status) status.textContent = "Enter a value";
+      return;
+    }
+
+    marker.style.visibility = "visible";
+    marker.style.left = `${percentBetween(numeric, min, max)}%`;
+    let state = "within";
+    let label = rail.dataset.refWithin || "Within range";
+    if (numeric < low) {
+      state = "below";
+      label = rail.dataset.refBelow || "Below range";
+    } else if (numeric > high) {
+      state = "above";
+      label = rail.dataset.refAbove || "Above range";
+    }
+    rail.dataset.state = state;
+    if (status) status.textContent = label;
+  }
 
   function paintRange(range, value) {
     const min = Number(range.min);
@@ -60,23 +111,31 @@
   ranges.forEach((range) => {
     const input = document.getElementById(range.dataset.sync);
     paintRange(range, input && input.value !== "" ? input.value : range.value);
+    updateReferenceRail(range.dataset.sync);
 
     range.addEventListener("input", () => {
       if (!input) return;
       input.value = range.value;
       paintRange(range, range.value);
+      updateReferenceRail(input.id);
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
 
     if (input) {
       input.addEventListener("input", () => {
         syncRangeFromInput(input);
+        updateReferenceRail(input.id);
       });
     }
   });
 
+  refRails.forEach((rail) => updateReferenceRail(rail.dataset.refFor));
+
   function syncAllRanges() {
-    numberInputs.forEach(syncRangeFromInput);
+    numberInputs.forEach((input) => {
+      syncRangeFromInput(input);
+      updateReferenceRail(input.id);
+    });
   }
 
   function clearFieldError(key) {
@@ -238,6 +297,95 @@
       window.requestAnimationFrame(focusErrorSummary);
     }
   });
+
+  /* --------------------------------------------------- menu + progress */
+
+  const navToggle = $("#nav-toggle");
+  const mobileMenu = $("#mobile-menu");
+
+  function setMenu(open) {
+    if (!navToggle || !mobileMenu) return;
+    navToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    navToggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+    mobileMenu.hidden = !open;
+  }
+
+  if (navToggle && mobileMenu) {
+    navToggle.addEventListener("click", () => {
+      setMenu(mobileMenu.hidden);
+    });
+
+    $$("a", mobileMenu).forEach((link) => {
+      link.addEventListener("click", () => setMenu(false));
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !mobileMenu.hidden) {
+        setMenu(false);
+        navToggle.focus();
+      }
+    });
+
+    document.addEventListener("click", (event) => {
+      if (mobileMenu.hidden) return;
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (!mobileMenu.contains(target) && !navToggle.contains(target)) {
+        setMenu(false);
+      }
+    });
+
+    window.matchMedia("(min-width: 1081px)").addEventListener("change", (event) => {
+      if (event.matches) setMenu(false);
+    });
+  }
+
+  const progressBar = $("#scroll-progress-bar");
+  const navLinks = $$(".main-nav a[data-nav]");
+  const navSections = navLinks
+    .map((link) => document.getElementById(link.dataset.nav))
+    .filter(Boolean);
+  let scrollTicking = false;
+
+  function updateScrollState() {
+    scrollTicking = false;
+    const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+    const progress = scrollable > 0 ? Math.max(0, Math.min(1, window.scrollY / scrollable)) : 0;
+    if (progressBar) progressBar.style.width = `${(progress * 100).toFixed(2)}%`;
+
+    let currentId = "";
+    let closestTop = -Infinity;
+    const marker = 150;
+    navSections.forEach((section) => {
+      const top = section.getBoundingClientRect().top;
+      if (top <= marker && top > closestTop) {
+        closestTop = top;
+        currentId = section.id;
+      }
+    });
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) {
+      currentId = navSections.length ? navSections[navSections.length - 1].id : currentId;
+    }
+    navLinks.forEach((link) => {
+      const active = link.dataset.nav === currentId;
+      link.classList.toggle("is-active", active);
+      if (active) {
+        link.setAttribute("aria-current", "location");
+      } else {
+        link.removeAttribute("aria-current");
+      }
+    });
+  }
+
+  function requestScrollUpdate() {
+    if (scrollTicking) return;
+    scrollTicking = true;
+    window.requestAnimationFrame(updateScrollState);
+  }
+
+  window.addEventListener("scroll", requestScrollUpdate, { passive: true });
+  window.addEventListener("resize", requestScrollUpdate);
+  updateScrollState();
 
   /* --------------------------------------------------------- metric chart */
 
