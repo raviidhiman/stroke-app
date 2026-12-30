@@ -1,31 +1,870 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stroke risk model comparison</title>
-<style>
-:root{color-scheme:light dark;--bg:#f3f6f8;--fg:#14252f;--line:#9fb3bf;--accent:#0b6e75;--flag:#a3341f}
-@media(prefers-color-scheme:dark){:root{--bg:#0f1c23;--fg:#e4eef2;--line:#48606d;--accent:#5cc4c9;--flag:#ff9a84}}
-body{background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:auto;padding:1.5rem}
-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:1rem}
-input,select,button{font:inherit;width:100%;box-sizing:border-box;padding:.5rem;border:1px solid var(--line);border-radius:4px}
-button{background:var(--accent);color:var(--bg);font-weight:600}
-.r{border-top:1px solid var(--line);padding:.75rem 0}.flag,.err{color:var(--flag)}
-</style></head><body>
-<h1>Stroke risk model comparison</h1>
-<p><strong>Research demo only, not a medical diagnosis.</strong> A “not flagged” result does not rule out a stroke. For sudden face drooping, arm weakness or speech trouble, call emergency services now.</p>
-{% if error %}<p class="err" role="alert">{{ error }}</p>{% endif %}
-<form method="post">
-{% for k,(label,lo,hi) in numbers.items() %}
-<label>{{ label }}<input type="number" step="any" name="{{ k }}" min="{{ lo }}" max="{{ hi }}" value="{{ form.get(k,'') }}" required></label>
-{% endfor %}
-{% for k,opts in choices.items() %}
-<label>{{ k.replace('_',' ')|capitalize }}<select name="{{ k }}">{% for o in opts %}<option {% if form.get(k)==o %}selected{% endif %}>{{ o }}</option>{% endfor %}</select></label>
-{% endfor %}
-{% for k,label in yesno.items() %}
-<label>{{ label }}<select name="{{ k }}">{% for o in ['No','Yes'] %}<option {% if form.get(k)==o %}selected{% endif %}>{{ o }}</option>{% endfor %}</select></label>
-{% endfor %}
-<button>Check all three models</button>
-</form>
-{% if results %}<h2>Results</h2>
-{% for name,flag,s in results %}<div class="r"><strong>{{ name }}: <span class="{{ 'flag' if flag }}">{{ 'flagged as higher risk' if flag else 'not flagged' }}</span></strong><br>
-In testing it caught {{ s.caught }} of {{ s.total }} stroke cases and raised {{ s.false_alarms }} false alarms.</div>{% endfor %}{% endif %}
-</body></html>
+<html lang="en" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stroke Risk Lab | A research demo comparing three ML models</title>
+  <meta name="description" content="Compare Logistic Regression, Random Forest and SVM on a brain-stroke risk task. A transparent, research-only demo built from a published MCA dissertation.">
+  <meta name="theme-color" content="#0f2f29">
+  <meta property="og:title" content="Stroke Risk Lab | Stroke risk, made legible">
+  <meta property="og:description" content="Run three trained models on one risk-factor profile and see where they agree, where they disagree, and what the numbers really mean.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Instrument+Sans:ital,wght@0,400..700;1,400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body data-scroll-target="{{ scroll_target }}" class="{% if assessment %}has-results{% endif %}">
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <div class="emergency-bar" role="note" aria-label="Stroke emergency warning">
+    <div class="container emergency-inner">
+      <span class="emergency-tag">Stroke emergency</span>
+      <p><strong>Think FAST:</strong> face drooping, arm weakness or trouble speaking? Call your local emergency number now.<span class="emergency-in"> In India, dial 112 or 108.</span></p>
+    </div>
+  </div>
+
+  <header class="site-header" id="top">
+    <div class="container nav-wrap">
+      <a class="brand" href="#top">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none"><path d="M4 17h5l2.4-6 4 12 2.8-8 1.8 2h8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span class="brand-text"><strong>Stroke Risk Lab</strong><span>Research demo</span></span>
+      </a>
+      <nav class="main-nav" aria-label="Primary navigation">
+        <a href="#assessment">Risk check</a>
+        <a href="#how">How it works</a>
+        <a href="#models">Model results</a>
+        <a href="#data">Inside the data</a>
+        <a href="#research">The research</a>
+      </nav>
+      <a class="btn btn-small btn-dark nav-cta" href="#assessment">Check risk factors</a>
+    </div>
+  </header>
+
+  <main id="main">
+    {% if errors %}
+    <div class="container flash-wrap">
+      <div class="error-summary" id="error-summary" role="alert" tabindex="-1">
+        <span class="error-icon" aria-hidden="true">!</span>
+        <div>
+          <strong>We couldn't run the models yet.</strong>
+          <p>Fix the fields listed below, then submit the form again.</p>
+          <ul>
+            {% for key, message in errors.items() %}
+            <li><a href="#{% if key == '_form' %}assessment{% else %}field-{{ key }}{% endif %}">{{ page.field_labels.get(key, 'Form') }}: {{ message }}</a></li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Hero -->
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="kicker">MCA research project · 2026</p>
+          <h1 id="hero-title">Stroke risk,<br> <span class="hero-em">made legible.</span></h1>
+          <p class="hero-lead">A research-grade comparison of three machine-learning models, built to show how routine health data can start better conversations about prevention.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary btn-large" href="#assessment">
+              Check your risk factors
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M11 5l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
+            <a class="btn btn-ghost btn-large" href="#models">See how the models compare</a>
+          </div>
+          <p class="hero-note">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 4 5v4.2c0 3.7 2.5 6.6 6 8.3 3.5-1.7 6-4.6 6-8.3V5l-6-2.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="m7.3 10 1.9 1.9 3.6-3.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            No personal details required. Nothing you enter is stored on the server.
+          </p>
+        </div>
+
+        <div class="hero-art" aria-hidden="true">
+          <div class="signal-card">
+            <div class="signal-head">
+              <span><i class="live-dot"></i>Research model preview</span>
+              <span class="signal-code">3 models · 1 profile</span>
+            </div>
+            <svg class="brain-svg" viewBox="0 0 520 370" fill="none">
+              <defs>
+                <pattern id="heroGrid" width="26" height="26" patternUnits="userSpaceOnUse">
+                  <path d="M26 0H0v26" fill="none" stroke="#dff28a" stroke-opacity=".09" stroke-width="1"/>
+                </pattern>
+                <radialGradient id="brainGlow" cx="50%" cy="46%" r="54%">
+                  <stop offset="0%" stop-color="#1d6152"/>
+                  <stop offset="100%" stop-color="#0f2f29" stop-opacity="0"/>
+                </radialGradient>
+              </defs>
+              <rect width="520" height="370" fill="url(#heroGrid)"/>
+              <circle cx="260" cy="172" r="164" fill="url(#brainGlow)"/>
+              <g stroke="#8ad8c1" stroke-opacity=".28">
+                <circle cx="260" cy="172" r="148" stroke-dasharray="3 10"/>
+                <circle cx="260" cy="172" r="168"/>
+              </g>
+              <g class="brain-lines" stroke="#f5f8f1" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M258 112C228 84 177 84 149 110 107 115 86 151 98 187 69 206 72 249 101 268 98 302 131 324 165 310 188 334 230 325 252 302 256 281 258 260 258 236Z"/>
+                <path d="M262 112C292 84 343 84 371 110 413 115 434 151 422 187 451 206 448 249 419 268 422 302 389 324 355 310 332 334 290 325 268 302 264 281 262 260 262 236Z"/>
+                <g stroke-width="2.3" stroke-opacity=".72">
+                  <path d="M235 116c0 22-13 34-30 42"/>
+                  <path d="M158 131c10 14 27 16 41 8"/>
+                  <path d="M120 181c20-9 48-3 64 15"/>
+                  <path d="M105 240c23-20 54-18 72 1"/>
+                  <path d="M137 288c8-20 33-29 56-22"/>
+                  <path d="M222 276c-8-22 2-48 23-58"/>
+                  <path d="M285 116c0 22 13 34 30 42"/>
+                  <path d="M362 131c-10 14-27 16-41 8"/>
+                  <path d="M400 181c-20-9-48-3-64 15"/>
+                  <path d="M415 240c-23-20-54-18-72 1"/>
+                  <path d="M383 288c-8-20-33-29-56-22"/>
+                  <path d="M298 276c8-22-2-48-23-58"/>
+                </g>
+              </g>
+              <g class="brain-nodes" fill="#dff28a">
+                <circle cx="149" cy="110" r="4.5"/><circle cx="371" cy="110" r="4.5"/>
+                <circle cx="98" cy="187" r="4"/><circle cx="422" cy="187" r="4"/>
+                <circle cx="101" cy="268" r="4"/><circle cx="419" cy="268" r="4"/>
+                <circle cx="165" cy="310" r="4.5"/><circle cx="355" cy="310" r="4.5"/>
+                <circle cx="260" cy="112" r="5"/>
+              </g>
+              <path class="pulse-halo" d="M18 236H140l17-27 17 54 19-94 22 67h40l19-21 18 41 19-54 19 34h200" stroke="#ff7a55" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".2"/>
+              <path class="pulse-line" d="M18 236H140l17-27 17 54 19-94 22 67h40l19-21 18 41 19-54 19 34h200" stroke="#ff8a66" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle class="pulse-ring" cx="193" cy="169" r="12" stroke="#dff28a" stroke-width="2" stroke-opacity=".55"/>
+              <circle class="pulse-dot" cx="193" cy="169" r="5.5" fill="#dff28a"/>
+            </svg>
+            <div class="signal-foot">
+              <div><span>Highest accuracy</span><strong>87.06%</strong></div>
+              <div class="signal-divider"></div>
+              <div><span>Best ROC-AUC</span><strong>0.8435</strong></div>
+              <div class="signal-divider"></div>
+              <div><span>Test records</span><strong>997</strong></div>
+            </div>
+          </div>
+          <div class="float-chip float-chip--top">
+            <span class="float-icon">
+              <svg viewBox="0 0 24 24" fill="none"><path d="M4 13h4l2.5-6 4 11 2.3-6 1.7 1H20" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <div><span>Stroke recall</span><strong>80% <small>LR</small></strong></div>
+          </div>
+          <div class="float-chip float-chip--bottom">
+            <span class="float-icon float-icon--lime">
+              <svg viewBox="0 0 24 24" fill="none"><path d="m5 12.5 4.2 4.2L19 7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <div><span>Every profile</span><strong>3 models · 1 read</strong></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- At-a-glance stats -->
+    <section class="stats-section" aria-label="Research at a glance">
+      <div class="container">
+        <div class="stats-strip">
+          <div class="stat">
+            <span class="stat-value">{{ "{:,}".format(page.meta.records) }}</span>
+            <span class="stat-label">patient records in the study dataset</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value">3</span>
+            <span class="stat-label">ML models run on every profile</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value">{{ "%.2f"|format(page.best_accuracy.percent) }}%</span>
+            <span class="stat-label">highest test accuracy ({{ page.best_accuracy.short }})</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value">{{ "%.0f"|format(page.best_recall.percent) }}%</span>
+            <span class="stat-label">highest stroke recall ({{ page.best_recall.short }})</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Assessment -->
+    <section class="section assessment" id="assessment" aria-labelledby="assessment-title">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="kicker">Risk check</p>
+            <h2 id="assessment-title">Ten details. Three independent reads.</h2>
+          </div>
+          <p class="section-intro">This is the same ten-field profile used in the study. All three models score it at once, so you can see where they agree and where they don't.</p>
+        </div>
+
+        <div class="assessment-grid">
+          <form class="form-card" id="risk-form" method="post" action="{{ url_for('assess') }}#results">
+            <div class="form-top">
+              <div>
+                <h3>Your profile</h3>
+                <p>All fields are required. Use the most recent values you know.</p>
+              </div>
+              <div class="examples js-only" role="group" aria-label="Load an example profile">
+                <span class="examples-label">Try an example</span>
+                <div class="example-buttons">
+                  {% for ex in page.examples %}
+                  <button type="button" class="example-btn" data-example="{{ ex.id }}">{{ ex.label }}</button>
+                  {% endfor %}
+                </div>
+              </div>
+            </div>
+            <noscript><p class="noscript-note">JavaScript is off. The risk check still works, but example profiles, interactive charts and saving to this device are unavailable.</p></noscript>
+
+            <fieldset class="form-group">
+              <legend>About you</legend>
+              <div class="form-grid">
+                {% for f in numeric_fields if f.group == 'about' %}
+                <div class="field field--wide{% if errors.get(f.key) %} field--error{% endif %}" id="field-{{ f.key }}">
+                  <div class="field-head">
+                    <label for="{{ f.key }}">{{ f.label }}</label>
+                    <div class="number-wrap">
+                      <input type="number" id="{{ f.key }}" name="{{ f.key }}" min="{{ f.min }}" max="{{ f.max }}" step="{{ f.step }}" value="{{ form.get(f.key, '') }}" inputmode="decimal" required aria-describedby="hint-{{ f.key }}{% if errors.get(f.key) %} err-{{ f.key }}{% endif %}"{% if errors.get(f.key) %} aria-invalid="true"{% endif %}>
+                      <span class="unit">{{ f.unit }}</span>
+                    </div>
+                  </div>
+                  <input type="range" class="range js-only" data-sync="{{ f.key }}" min="{{ f.min }}" max="{{ f.max }}" step="{{ f.step }}" value="{{ form.get(f.key) or f.default }}" aria-label="{{ f.label }} slider" tabindex="-1">
+                  <div class="range-scale" aria-hidden="true"><span>{{ f.min }}</span><span>Drag or type · {{ f.min }}–{{ f.max }}</span><span>{{ f.max }}</span></div>
+                  <p class="hint" id="hint-{{ f.key }}">{{ f.help }}</p>
+                  {% if errors.get(f.key) %}<p class="field-error" id="err-{{ f.key }}">{{ errors[f.key] }}</p>{% endif %}
+                </div>
+                {% endfor %}
+
+                {% for c in choice_fields if c.group == 'about' %}
+                <div class="field{% if errors.get(c.key) %} field--error{% endif %}" id="field-{{ c.key }}">
+                  <label for="{{ c.key }}">{{ c.label }}</label>
+                  <div class="select-wrap">
+                    <select id="{{ c.key }}" name="{{ c.key }}" required aria-describedby="hint-{{ c.key }}{% if errors.get(c.key) %} err-{{ c.key }}{% endif %}"{% if errors.get(c.key) %} aria-invalid="true"{% endif %}>
+                      <option value="" disabled{% if not form.get(c.key) %} selected{% endif %}>{{ c.placeholder }}</option>
+                      {% for value, label in c.labels.items() %}
+                      <option value="{{ value }}"{% if form.get(c.key) == value %} selected{% endif %}>{{ label }}</option>
+                      {% endfor %}
+                    </select>
+                    <svg class="select-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </div>
+                  <p class="hint" id="hint-{{ c.key }}">{{ c.help }}</p>
+                  {% if errors.get(c.key) %}<p class="field-error" id="err-{{ c.key }}">{{ errors[c.key] }}</p>{% endif %}
+                </div>
+                {% endfor %}
+              </div>
+            </fieldset>
+
+            <fieldset class="form-group">
+              <legend>Lifestyle</legend>
+              <div class="form-grid form-grid--three">
+                {% for c in choice_fields if c.group == 'lifestyle' %}
+                <div class="field{% if errors.get(c.key) %} field--error{% endif %}" id="field-{{ c.key }}">
+                  <label for="{{ c.key }}">{{ c.label }}</label>
+                  <div class="select-wrap">
+                    <select id="{{ c.key }}" name="{{ c.key }}" required aria-describedby="hint-{{ c.key }}{% if errors.get(c.key) %} err-{{ c.key }}{% endif %}"{% if errors.get(c.key) %} aria-invalid="true"{% endif %}>
+                      <option value="" disabled{% if not form.get(c.key) %} selected{% endif %}>{{ c.placeholder }}</option>
+                      {% for value, label in c.labels.items() %}
+                      <option value="{{ value }}"{% if form.get(c.key) == value %} selected{% endif %}>{{ label }}</option>
+                      {% endfor %}
+                    </select>
+                    <svg class="select-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </div>
+                  <p class="hint" id="hint-{{ c.key }}">{{ c.help }}</p>
+                  {% if errors.get(c.key) %}<p class="field-error" id="err-{{ c.key }}">{{ errors[c.key] }}</p>{% endif %}
+                </div>
+                {% endfor %}
+              </div>
+            </fieldset>
+
+            <fieldset class="form-group">
+              <legend>Clinical measures</legend>
+              <div class="form-grid">
+                {% for f in numeric_fields if f.group == 'clinical' %}
+                <div class="field field--wide{% if errors.get(f.key) %} field--error{% endif %}" id="field-{{ f.key }}">
+                  <div class="field-head">
+                    <label for="{{ f.key }}">{{ f.label }}</label>
+                    <div class="number-wrap">
+                      <input type="number" id="{{ f.key }}" name="{{ f.key }}" min="{{ f.min }}" max="{{ f.max }}" step="{{ f.step }}" value="{{ form.get(f.key, '') }}" inputmode="decimal" required aria-describedby="hint-{{ f.key }}{% if errors.get(f.key) %} err-{{ f.key }}{% endif %}"{% if errors.get(f.key) %} aria-invalid="true"{% endif %}>
+                      <span class="unit">{{ f.unit }}</span>
+                    </div>
+                  </div>
+                  <input type="range" class="range js-only" data-sync="{{ f.key }}" min="{{ f.min }}" max="{{ f.max }}" step="{{ f.step }}" value="{{ form.get(f.key) or f.default }}" aria-label="{{ f.label }} slider" tabindex="-1">
+                  <div class="range-scale" aria-hidden="true"><span>{{ f.min }}</span><span>Drag or type · {{ f.min }}–{{ f.max }}</span><span>{{ f.max }}</span></div>
+                  <p class="hint" id="hint-{{ f.key }}">{{ f.help }}</p>
+                  {% if errors.get(f.key) %}<p class="field-error" id="err-{{ f.key }}">{{ errors[f.key] }}</p>{% endif %}
+                </div>
+                {% endfor %}
+
+                {% for b in binary_fields %}
+                <fieldset class="field field--segmented{% if errors.get(b.key) %} field--error{% endif %}" id="field-{{ b.key }}">
+                  <legend>{{ b.label }}</legend>
+                  <div class="segmented">
+                    {% for option in ['No', 'Yes'] %}
+                    <label>
+                      <input type="radio" name="{{ b.key }}" value="{{ option }}"{% if form.get(b.key) == option %} checked{% endif %} required aria-describedby="hint-{{ b.key }}{% if errors.get(b.key) %} err-{{ b.key }}{% endif %}">
+                      <span>{{ option }}</span>
+                    </label>
+                    {% endfor %}
+                  </div>
+                  <p class="hint" id="hint-{{ b.key }}">{{ b.help }}</p>
+                  {% if errors.get(b.key) %}<p class="field-error" id="err-{{ b.key }}">{{ errors[b.key] }}</p>{% endif %}
+                </fieldset>
+                {% endfor %}
+              </div>
+            </fieldset>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary btn-large" id="submit-button">
+                <span class="submit-label">Run all 3 models</span>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M11 5l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <button type="reset" class="btn btn-ghost">Reset form</button>
+            </div>
+            <p class="form-footnote">Research demo, not a diagnosis. Your inputs are sent for scoring only and are not saved on the server.</p>
+          </form>
+
+          <aside class="check-aside" aria-label="What you will get">
+            <div class="snapshot-card">
+              <p class="snapshot-kicker">Your risk snapshot</p>
+              <h3>One profile,<br>three perspectives.</h3>
+              <p class="snapshot-lead">After you submit, you'll get a plain-language read on:</p>
+              <ul class="snapshot-list">
+                <li>
+                  <span class="snapshot-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M4 13h4l2.5-6 4 11 2.3-6 1.7 1H20" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                  <div><strong>Each model's estimate</strong><span>Probability, flag status and test-set performance.</span></div>
+                </li>
+                <li>
+                  <span class="snapshot-icon"><svg viewBox="0 0 24 24" fill="none"><circle cx="8" cy="8" r="3" stroke="currentColor" stroke-width="1.8"/><circle cx="16.5" cy="9.5" r="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M3 19c.5-3 2.5-4.5 5-4.5s4.5 1.5 5 4.5M14 14.5c2.8-.5 5.5 1 6 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+                  <div><strong>Where they agree</strong><span>A clear count of how many models flagged the profile.</span></div>
+                </li>
+                <li>
+                  <span class="snapshot-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M4 18V9m6 9V5m6 13v-7m5 7H3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                  <div><strong>Honest context</strong><span>What the score can and cannot tell you, plus a printable summary.</span></div>
+                </li>
+              </ul>
+              <div class="threshold-note">
+                <span class="threshold-number">0.5</span>
+                <p><strong>The default decision threshold</strong>A model flags a profile when its output crosses 0.5. It is a modelling choice, not a clinical cut-off.</p>
+              </div>
+              <div class="privacy-note">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                <p><strong>No account. No database.</strong> Inputs are scored in memory. Saved checks stay only in this browser.</p>
+              </div>
+            </div>
+          </aside>
+        </div>
+
+        <section class="history-panel js-only" id="history" aria-labelledby="history-title" hidden>
+          <div class="history-head">
+            <div>
+              <p class="card-label">On this device only</p>
+              <h3 id="history-title">Saved checks</h3>
+            </div>
+            <button type="button" class="btn btn-ghost btn-small" id="clear-history">Clear all</button>
+          </div>
+          <ul class="history-list" id="history-list"></ul>
+          <p class="history-status" id="history-status" role="status" aria-live="polite"></p>
+        </section>
+      </div>
+    </section>
+
+    {% if assessment %}
+    {% set primary = assessment.primary %}
+    {% set consensus = assessment.consensus %}
+    <!-- Results -->
+    <section class="section results" id="results" aria-labelledby="results-title">
+      <div class="container">
+        <div class="print-only print-head">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none"><path d="M4 17h5l2.4-6 4 12 2.8-8 1.8 2h8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          <div><strong>Stroke Risk Lab</strong><span>Research summary · {{ "%g"|format(assessment.input.age) }} years · {{ assessment.input.gender }}</span></div>
+        </div>
+
+        <div class="results-heading">
+          <div class="results-heading-copy">
+            <p class="kicker kicker--lime">Your risk snapshot</p>
+            <h2 id="results-title">{{ consensus.headline }}</h2>
+            <p>{{ consensus.summary }}</p>
+          </div>
+          <div class="results-actions no-print">
+            <button type="button" class="btn btn-light" id="print-report">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 7V3h8v4M6 14H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-2M6 11h8v6H6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+              Print / save PDF
+            </button>
+            <a class="btn btn-outline-light" href="#assessment">Change details</a>
+          </div>
+        </div>
+
+        <div class="results-top">
+          <article class="primary-card primary-card--{{ consensus.tone }}">
+            <div class="primary-head">
+              <div>
+                <p class="card-label">Primary read</p>
+                <h3>Random Forest</h3>
+                <p class="primary-sub">Highest overall accuracy · {{ "%.2f"|format(primary.metrics.accuracy * 100) }}%</p>
+              </div>
+              <span class="status-badge status-badge--{{ 'flag' if primary.flagged else 'clear' }}">
+                <span class="status-dot"></span>{{ primary.status }}
+              </span>
+            </div>
+            <div class="gauge-block">
+              <svg class="gauge" viewBox="0 0 200 200" role="img" aria-label="Random Forest estimated probability {{ '%.1f'|format(primary.percent) }} percent, {{ 'above' if primary.flagged else 'below' }} the 0.5 threshold">
+                <circle class="gauge-track" cx="100" cy="100" r="{{ circle.radius }}"/>
+                <circle class="gauge-value" cx="100" cy="100" r="{{ circle.radius }}" stroke-dasharray="{{ (primary.probability * circle.circumference)|round(2) }} {{ circle.circumference }}" transform="rotate(-90 100 100)"/>
+                <line class="gauge-tick" x1="100" y1="181" x2="100" y2="191"/>
+              </svg>
+              <div class="gauge-center" aria-hidden="true">
+                <strong>{{ "%.1f"|format(primary.percent) }}<span>%</span></strong>
+                <span>estimated probability</span>
+              </div>
+            </div>
+            <p class="gauge-caption">{{ 'Above' if primary.flagged else 'Below' }} the 0.5 decision threshold. This is a model output, not a validated clinical risk score.</p>
+            <div class="vote-row" aria-label="How each model voted">
+              {% for m in assessment.models %}
+              <div class="vote {{ 'vote--flag' if m.flagged else 'vote--clear' }}">
+                <span class="vote-short">{{ m.short }}</span>
+                <span class="vote-status">{{ m.status }}</span>
+                <span class="vote-prob">{{ "%.0f"|format(m.percent) }}%</span>
+              </div>
+              {% endfor %}
+            </div>
+          </article>
+
+          <div class="results-notes">
+            <article class="note-card">
+              <p class="card-label">Reading the result</p>
+              <h3>{{ consensus.count }} of {{ consensus.total }} models flagged this profile.</h3>
+              {% if consensus.count == 0 %}
+              <p>All three placed the profile below 0.5. That is reassuring context, not a clean bill of health — most people in the study never had a stroke, and the models can miss the ones who do.</p>
+              {% elif consensus.count == 3 %}
+              <p>All three placed the profile above 0.5. The most useful next step is to discuss these risk factors with a qualified clinician.</p>
+              {% else %}
+              <p>The models disagree. With only 50 stroke cases in the test set, small changes in a profile can move a model across its threshold. Use the detail below as a prompt for a conversation, not a conclusion.</p>
+              {% endif %}
+              {% if assessment.warnings %}
+              <div class="warning-list">
+                {% for warning in assessment.warnings %}
+                <p><span class="warning-icon" aria-hidden="true">!</span>{{ warning }}</p>
+                {% endfor %}
+              </div>
+              {% endif %}
+            </article>
+            <article class="note-card note-card--warm">
+              <p class="card-label">What this can't tell you</p>
+              <h3>Ten fields are not the whole picture.</h3>
+              <p>The models never see blood pressure numbers, cholesterol, family history, physical activity, alcohol use, ECG or brain imaging. And only 50 of the 997 test records were stroke cases.</p>
+            </article>
+          </div>
+        </div>
+
+        <div class="model-grid" aria-label="Model-by-model results">
+          {% for m in assessment.models %}
+          <article class="model-card model-card--{{ m.accent }}{% if m.name == 'Random Forest' %} model-card--primary{% endif %}">
+            <div class="model-card-head">
+              <div>
+                <span class="model-short">{{ m.short }}</span>
+                <h3>{{ m.name }}</h3>
+                <p>{{ m.kind }}</p>
+              </div>
+              <span class="status-badge status-badge--{{ 'flag' if m.flagged else 'clear' }}">
+                <span class="status-dot"></span>{{ m.status }}
+              </span>
+            </div>
+            <div class="model-prob">
+              <strong>{{ "%.1f"|format(m.percent) }}<span>%</span></strong>
+              <span>estimated probability{% if m.name == 'SVM' %}*{% endif %}</span>
+            </div>
+            <div class="prob-track" role="img" aria-label="{{ m.name }} estimated probability {{ '%.1f'|format(m.percent) }} percent. The 0.5 threshold is marked.">
+              <span class="prob-fill" style="width: {{ m.percent|round(1) }}%"></span>
+              <span class="prob-threshold" style="left: 50%"></span>
+            </div>
+            <div class="prob-legend" aria-hidden="true"><span>0%</span><span>threshold · 50%</span><span>100%</span></div>
+            {% if m.name == 'SVM' %}<p class="svm-note">* The class call comes from the SVM decision boundary, which can differ from its converted probability.</p>{% endif %}
+            <p class="model-desc">{{ m.description }}</p>
+            <dl class="metric-grid">
+              <div><dt>Accuracy</dt><dd>{{ "%.2f"|format(m.metrics.accuracy * 100) }}%</dd></div>
+              <div><dt>Stroke recall</dt><dd>{{ "%.2f"|format(m.metrics.stroke_recall * 100) }}%</dd></div>
+              <div><dt>Stroke precision</dt><dd>{{ "%.2f"|format(m.metrics.stroke_precision * 100) }}%</dd></div>
+              <div><dt>Stroke F1</dt><dd>{{ "%.2f"|format(m.metrics.stroke_f1 * 100) }}%</dd></div>
+              <div><dt>Weighted F1</dt><dd>{{ "%.2f"|format(m.metrics.weighted_f1 * 100) }}%</dd></div>
+              <div><dt>ROC-AUC</dt><dd>{{ "%.4f"|format(m.metrics.roc_auc) }}</dd></div>
+            </dl>
+            <p class="model-caught"><strong>Caught {{ m.caught }} of {{ m.stroke_total }}</strong> stroke cases in testing, with {{ m.false_alarms }} false alarms among {{ m.non_stroke_total }} non-stroke records.</p>
+          </article>
+          {% endfor %}
+        </div>
+
+        <div class="explain-grid">
+          <article class="explain-card">
+            <div class="explain-head">
+              <div>
+                <p class="card-label">Your profile in context</p>
+                <h3>How your inputs compare</h3>
+              </div>
+              <span class="tag">Descriptive</span>
+            </div>
+            <div class="context-list">
+              {% for row in assessment.context %}
+              <div class="context-row">
+                <div><span class="context-label">{{ row.label }}</span><strong>{{ row.value }}</strong></div>
+                <div class="context-median"><span>Study median</span><strong>{{ row.median }}</strong></div>
+                <p>{{ row.note }}</p>
+              </div>
+              {% endfor %}
+            </div>
+            <div class="factor-list" aria-label="Selected factors">
+              {% for f in assessment.factors %}
+              <span class="factor-chip{{ ' factor-chip--on' if f.active else '' }}">
+                <span class="factor-mark" aria-hidden="true">{{ '●' if f.active else '○' }}</span>{{ f.label }} <em>{{ f.note }}</em>
+              </span>
+              {% endfor %}
+            </div>
+          </article>
+
+          <article class="explain-card explain-card--steps">
+            <div class="explain-head">
+              <div>
+                <p class="card-label">What to do with this</p>
+                <h3>A prompt for prevention, not a verdict</h3>
+              </div>
+            </div>
+            <ol class="next-steps">
+              <li>
+                <span class="next-num">1</span>
+                <div><strong>Bring these factors to a clinician.</strong><p>Ask about blood pressure, blood sugar, cholesterol and heart health. Do not start, stop or change medication because of this page.</p></div>
+              </li>
+              <li>
+                <span class="next-num">2</span>
+                <div><strong>Remember what the models cannot see.</strong><p>Family history, activity, diet, alcohol and conditions such as atrial fibrillation are not in these ten fields.</p></div>
+              </li>
+              <li>
+                <span class="next-num">3</span>
+                <div><strong>Do not wait for a risk score in an emergency.</strong><p>Sudden face drooping, arm weakness or trouble speaking needs emergency care immediately. In India, call 112 or 108.</p></div>
+              </li>
+            </ol>
+          </article>
+        </div>
+
+        <div class="results-disclaimer">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6l-7-3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 8v4.5M12 15.5v.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <p><strong>Keep this in perspective.</strong> {{ assessment.disclaimer }}</p>
+          <div class="results-disclaimer-actions no-print">
+            <button class="btn btn-dark btn-small js-only" type="button" id="save-check">Save to this device</button>
+            <span class="save-status" id="save-status" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
+    <!-- How it works -->
+    <section class="section how" id="how" aria-labelledby="how-title">
+      <div class="container">
+        <div class="section-head section-head--dark">
+          <div>
+            <p class="kicker kicker--lime">How it works</p>
+            <h2 id="how-title">From raw records to a transparent read.</h2>
+          </div>
+          <p class="section-intro">The pipeline follows the dissertation. SMOTE is applied only after the train–test split, so the held-out test set stays untouched and the scores stay honest.</p>
+        </div>
+
+        <ol class="pipeline">
+          <li class="pipeline-step">
+            <span class="pipeline-num">01</span>
+            <h3>Prepare the data</h3>
+            <p>Label-encode five categorical fields, then cap outliers: average glucose at 168.8 mg/dL and BMI at the 95th percentile (41.1).</p>
+            <ul class="pipeline-tags"><li>4,981 records</li><li>10 predictors</li><li>StandardScaler</li></ul>
+          </li>
+          <li class="pipeline-step">
+            <span class="pipeline-num">02</span>
+            <h3>Balance the training set</h3>
+            <p>Split 80/20 with stratification, then apply SMOTE to the training half only. The 198 real stroke cases become 3,786 examples, matching the 3,786 non-stroke records.</p>
+            <ul class="pipeline-tags"><li>3,984 train</li><li>997 test</li><li>7,572 after SMOTE</li></ul>
+          </li>
+          <li class="pipeline-step">
+            <span class="pipeline-num">03</span>
+            <h3>Compare three algorithms</h3>
+            <p>Train Logistic Regression, a 100-tree Random Forest and an RBF-kernel SVM under identical conditions. SelectKBest kept all ten features.</p>
+            <ul class="pipeline-tags"><li>5-fold CV</li><li>Same split</li><li>Same features</li></ul>
+          </li>
+          <li class="pipeline-step">
+            <span class="pipeline-num">04</span>
+            <h3>Report the trade-offs</h3>
+            <p>Measure accuracy, precision, recall, F1 and ROC-AUC, with stroke-class scores shown separately. Flag a profile when its model output crosses 0.5.</p>
+            <ul class="pipeline-tags"><li>Stroke-class metrics</li><li>0.5 threshold</li><li>No black box</li></ul>
+          </li>
+        </ol>
+        <p class="pipeline-note">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6l-7-3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m8.5 11.8 2.3 2.3 4.6-4.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          No leakage: scaling and SMOTE are re-fit inside every cross-validation fold. Test metrics are recomputed from the saved models and original CSV each time the app starts.
+        </p>
+      </div>
+    </section>
+
+    <!-- Model comparison -->
+    <section class="section models" id="models" aria-labelledby="models-title">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="kicker">Model results</p>
+            <h2 id="models-title">Three algorithms, read side by side.</h2>
+          </div>
+          <p class="section-intro">Scores come from the 997-record hold-out set. Switch the measure to see how the ranking changes — that is the whole point of comparing models.</p>
+        </div>
+
+        <div class="compare-grid">
+          <figure class="chart-card">
+            <div class="chart-head">
+              <div>
+                <p class="card-label">Hold-out test set · 997 records</p>
+                <h3 id="chart-title">{{ page.chart_metrics[0].label }}</h3>
+              </div>
+              <div class="chart-tabs js-only" role="group" aria-label="Choose a metric to chart">
+                {% for metric in page.chart_metrics %}
+                <button type="button" class="chart-tab{% if loop.first %} is-active{% endif %}" data-metric="{{ metric.key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ metric.label }}</button>
+                {% endfor %}
+              </div>
+            </div>
+            {% set initial_metric = page.chart_metrics[0] %}
+            <div class="chart-body" id="metric-chart" role="img" aria-label="Bar chart of {{ initial_metric.label }}: {% for name in page.order %}{{ name }} {{ initial_metric.labels[loop.index0] }}{% if not loop.last %}, {% endif %}{% endfor %}.">
+              {% for name in page.order %}
+              {% set item = page.models[loop.index0] %}
+              <div class="chart-row">
+                <span class="chart-model"><i class="model-dot model-dot--{{ item.accent }}"></i>{{ name }}</span>
+                <div class="chart-track"><span class="chart-bar chart-bar--{{ item.accent }}" style="width: {{ initial_metric.values[loop.index0] }}%"></span></div>
+                <span class="chart-value">{{ initial_metric.labels[loop.index0] }}</span>
+              </div>
+              {% endfor %}
+            </div>
+            <div class="chart-axis" aria-hidden="true"><span></span><div class="axis-ticks"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div><span></span></div>
+            <figcaption id="chart-note">{{ initial_metric.note }}</figcaption>
+          </figure>
+
+          <aside class="reading-card">
+            <p class="card-label">Reading the numbers</p>
+            <h3>Accuracy is not the whole story.</h3>
+            <ul class="reading-list">
+              <li>
+                <span class="reading-num">87.06%</span>
+                <p><strong>Random Forest</strong> has the best overall accuracy, but misses 30 of 50 stroke cases in testing.</p>
+              </li>
+              <li>
+                <span class="reading-num">40 / 50</span>
+                <p><strong>Logistic Regression</strong> catches the most stroke cases (80% recall) and has the best ROC-AUC, but raises 241 false alarms.</p>
+              </li>
+              <li>
+                <span class="reading-num">27 / 50</span>
+                <p><strong>SVM</strong> sits between the two on stroke recall and has the lowest ROC-AUC (0.7656).</p>
+              </li>
+            </ul>
+            <p class="reading-foot">A false alarm can mean extra tests and anxiety. A missed stroke can cost lives. Which model is "best" depends on that trade-off, so the app keeps all three in view.</p>
+          </aside>
+        </div>
+
+        <div class="table-card">
+          <div class="table-head">
+            <div>
+              <p class="card-label">Full comparison</p>
+              <h3>Every metric, including the uncomfortable ones</h3>
+            </div>
+            <p>Bold marks the strongest result in each column. Only 50 of 997 test records were stroke cases, so one case moves recall by 2 percentage points.</p>
+          </div>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Full model comparison table, scroll horizontally if needed">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Model</th>
+                  <th scope="col">Test accuracy</th>
+                  <th scope="col">Stroke recall</th>
+                  <th scope="col">Stroke precision</th>
+                  <th scope="col">Stroke F1</th>
+                  <th scope="col">Weighted F1</th>
+                  <th scope="col">ROC-AUC</th>
+                  <th scope="col">Strokes caught · false alarms</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for name in page.order %}
+                {% set m = page.models[loop.index0] %}
+                <tr>
+                  <th scope="row"><i class="model-dot model-dot--{{ m.accent }}"></i><span>{{ m.name }}</span>{% if m.badge %}<small>{{ m.badge }}</small>{% endif %}</th>
+                  <td{% if m.metrics.accuracy == page.best.accuracy %} class="is-best"{% endif %}>{{ "%.2f"|format(m.metrics.accuracy * 100) }}%</td>
+                  <td{% if m.metrics.stroke_recall == page.best.stroke_recall %} class="is-best"{% endif %}>{{ "%.2f"|format(m.metrics.stroke_recall * 100) }}%</td>
+                  <td{% if m.metrics.stroke_precision == page.best.stroke_precision %} class="is-best"{% endif %}>{{ "%.2f"|format(m.metrics.stroke_precision * 100) }}%</td>
+                  <td{% if m.metrics.stroke_f1 == page.best.stroke_f1 %} class="is-best"{% endif %}>{{ "%.2f"|format(m.metrics.stroke_f1 * 100) }}%</td>
+                  <td{% if m.metrics.weighted_f1 == page.best.weighted_f1 %} class="is-best"{% endif %}>{{ "%.2f"|format(m.metrics.weighted_f1 * 100) }}%</td>
+                  <td{% if m.metrics.roc_auc == page.best.roc_auc %} class="is-best"{% endif %}>{{ "%.4f"|format(m.metrics.roc_auc) }}</td>
+                  <td>{{ m.caught }} of {{ m.stroke_total }} · {{ m.false_alarms }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <p class="table-note">Stroke precision, recall and F1 describe the stroke class specifically. Weighted F1 averages both classes by their share of the test set, so it stays high even when stroke detection is weak. ROC-AUC uses predicted probabilities; SVM class calls use its decision boundary.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Data & explainability -->
+    <section class="section data" id="data" aria-labelledby="data-title">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="kicker">Inside the data</p>
+            <h2 id="data-title">A rare event, kept rare in testing.</h2>
+          </div>
+          <p class="section-intro">Only 4.98% of records in the study had a stroke. SMOTE balances the training set; the untouched test set keeps the real, lopsided distribution.</p>
+        </div>
+
+        <div class="data-grid">
+          <article class="balance-card">
+            <div class="explain-head">
+              <div>
+                <p class="card-label">Class balance</p>
+                <h3>SMOTE fixes training, not the test set.</h3>
+              </div>
+              <span class="tag">Kaggle dataset</span>
+            </div>
+            <div class="stack-legend">
+              <span><i class="legend-swatch legend-swatch--stroke"></i>Stroke</span>
+              <span><i class="legend-swatch legend-swatch--clear"></i>No stroke</span>
+            </div>
+
+            <div class="stack-row">
+              <div class="stack-head"><strong>Full dataset</strong><span>{{ "{:,}".format(page.meta.records) }} records</span></div>
+              <div class="stack-bar" role="img" aria-label="Full dataset: {{ page.meta.stroke_cases }} stroke records and {{ page.meta.no_stroke }} non-stroke records">
+                <span class="stack-stroke" style="width: {{ (page.meta.prevalence * 100)|round(2) }}%"></span>
+                <span class="stack-clear"></span>
+              </div>
+              <p>{{ page.meta.stroke_cases }} stroke ({{ "%.2f"|format(page.meta.prevalence * 100) }}%) · {{ "{:,}".format(page.meta.no_stroke) }} no stroke ({{ "%.2f"|format((1 - page.meta.prevalence) * 100) }}%)</p>
+            </div>
+
+            <div class="stack-row">
+              <div class="stack-head"><strong>Training set after SMOTE</strong><span>{{ "{:,}".format(page.meta.smote_train.total) }} rows</span></div>
+              <div class="stack-bar" role="img" aria-label="Training set after SMOTE: {{ page.meta.smote_train.stroke }} stroke examples and {{ page.meta.smote_train.no_stroke }} non-stroke records, a balanced split">
+                <span class="stack-stroke" style="width: 50%"></span>
+                <span class="stack-clear"></span>
+              </div>
+              <p>{{ "{:,}".format(page.meta.smote_train.stroke) }} stroke (50%, including synthetic cases) · {{ "{:,}".format(page.meta.smote_train.no_stroke) }} no stroke (50%)</p>
+            </div>
+
+            <div class="stack-row">
+              <div class="stack-head"><strong>Held-out test set</strong><span>{{ page.meta.test.total }} records</span></div>
+              <div class="stack-bar" role="img" aria-label="Held-out test set: {{ page.meta.test.stroke }} stroke records and {{ page.meta.test.no_stroke }} non-stroke records">
+                <span class="stack-stroke" style="width: {{ (page.meta.test.stroke / page.meta.test.total * 100)|round(2) }}%"></span>
+                <span class="stack-clear"></span>
+              </div>
+              <p>{{ page.meta.test.stroke }} stroke ({{ "%.2f"|format(page.meta.test.stroke / page.meta.test.total * 100) }}%) · {{ page.meta.test.no_stroke }} no stroke ({{ "%.2f"|format(page.meta.test.no_stroke / page.meta.test.total * 100) }}%)</p>
+            </div>
+          </article>
+
+          <article class="explain-card importance-card">
+            <div class="explain-head">
+              <div>
+                <p class="card-label">Global feature importance</p>
+                <h3>What the Random Forest weighs</h3>
+              </div>
+              <span class="tag">Impurity-based</span>
+            </div>
+            <p class="explain-lead">Across the test set, age carries the most weight, followed by smoking status and work type. These scores describe how this model splits its data — not what caused any one person's outcome.</p>
+            <div class="importance-list">
+              {% for item in page.importance %}
+              <div class="importance-row">
+                <span class="importance-label">{{ item.label }}</span>
+                <div class="bar-track"><span style="width: {{ (item.value / page.importance[0].value * 100)|round(1) }}%"></span></div>
+                <span class="importance-value">{{ "%.1f"|format(item.percent) }}%</span>
+              </div>
+              {% endfor %}
+            </div>
+          </article>
+        </div>
+
+        <div class="data-facts">
+          <div class="fact">
+            <span class="fact-number">248</span>
+            <p>stroke records in the full dataset, and <strong>198</strong> in the training split before SMOTE.</p>
+          </div>
+          <div class="fact">
+            <span class="fact-number">50</span>
+            <p>stroke records in the untouched test set. Missing just one changes recall by 2 percentage points.</p>
+          </div>
+          <div class="fact">
+            <span class="fact-number">10 / 10</span>
+            <p>features kept by SelectKBest using an ANOVA F-test. Every predictor carried some signal.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Research -->
+    <section class="section research" id="research" aria-labelledby="research-title">
+      <div class="container">
+        <div class="research-grid">
+          <article class="paper-card">
+            <p class="kicker">The research</p>
+            <h2 id="research-title">Built from a published MCA dissertation.</h2>
+            <p class="paper-title">Comparative Analysis of Machine Learning Algorithms for Brain Stroke Risk Prediction</p>
+            <dl class="paper-meta">
+              <div><dt>Author</dt><dd>Ravi <span>MCA, Roll No. 245101</span></dd></div>
+              <div><dt>Supervisors</dt><dd>Dr. Vishal Verma and Mr. Sonu</dd></div>
+              <div><dt>Institution</dt><dd>Chaudhary Ranbir Singh University, Jind, Haryana</dd></div>
+              <div><dt>Journal</dt><dd>International Journal of Computer Science &amp; Communication, 17(2), 388–401 (2026)</dd></div>
+            </dl>
+            <div class="paper-actions">
+              <button type="button" class="btn btn-dark" id="copy-citation" data-citation="Ravi, Verma, V., &amp; Sonu. (2026). Comparative Analysis of Machine Learning Algorithms for Brain Stroke Risk Prediction. International Journal of Computer Science &amp; Communication, 17(2), 388–401.">Copy citation</button>
+              <a class="btn btn-ghost" href="https://github.com/raviidhiman/stroke-app" target="_blank" rel="noopener noreferrer">
+                View source on GitHub
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5h8v8M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </a>
+              <span class="copy-status" id="copy-status" role="status" aria-live="polite"></span>
+            </div>
+          </article>
+
+          <aside class="limits-card">
+            <p class="card-label">Limits worth knowing</p>
+            <h3>What this study cannot do yet.</h3>
+            <ul class="limits-list">
+              <li><strong>Small stroke sample.</strong> 248 stroke records in total and only 50 in the test set, so every metric is sensitive to a handful of cases.</li>
+              <li><strong>Ten routine fields only.</strong> No cholesterol, family history, physical activity, alcohol use, ECG, brain imaging or detailed atrial fibrillation data.</li>
+              <li><strong>No external validation.</strong> Results come from one public Kaggle dataset, not a new hospital cohort or a clinical trial.</li>
+              <li><strong>Limited explainability.</strong> Feature importance is global and impurity-based, not a personalised causal explanation.</li>
+              <li><strong>Research only.</strong> Not a diagnosis, treatment plan or substitute for clinical judgement.</li>
+            </ul>
+          </aside>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div class="footer-brand">
+        <a class="brand brand--footer" href="#top">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none"><path d="M4 17h5l2.4-6 4 12 2.8-8 1.8 2h8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          <span class="brand-text"><strong>Stroke Risk Lab</strong><span>Research demo</span></span>
+        </a>
+        <p>A transparent comparison of three machine-learning models for stroke-risk research. Not a medical device or diagnostic tool.</p>
+      </div>
+      <div class="footer-col">
+        <h3>Explore</h3>
+        <a href="#assessment">Risk check</a>
+        <a href="#how">How it works</a>
+        <a href="#models">Model results</a>
+        <a href="#data">Inside the data</a>
+        <a href="#research">The research</a>
+      </div>
+      <div class="footer-col">
+        <h3>Project</h3>
+        <a href="https://github.com/raviidhiman/stroke-app" target="_blank" rel="noopener noreferrer">GitHub repository</a>
+        <a href="https://github.com/raviidhiman/stroke-app#api" target="_blank" rel="noopener noreferrer">Prediction API docs</a>
+        <a href="https://raviidhiman.onrender.com" target="_blank" rel="noopener noreferrer">Ravi Dhiman's portfolio</a>
+      </div>
+    </div>
+    <div class="container footer-bottom">
+      <p>© 2026 Ravi Dhiman · MCA research project</p>
+      <p>Built with Flask, scikit-learn and Render. No inputs are stored on the server.</p>
+    </div>
+  </footer>
+
+  <script id="page-data" type="application/json">{{ client_payload|tojson }}</script>
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>
