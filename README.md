@@ -140,7 +140,9 @@ If configuring the service manually in Render:
 | Start command | `gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 60` |
 | Health check path | `/healthz` |
 
-Candidate deployment: <https://stroke-risk-app.onrender.com>
+Live service (`stroke-app`, auto-deployed from `main`): <https://stroke-app-ov0i.onrender.com>
+
+The older `https://stroke-risk-app.onrender.com` address belongs to a separate legacy Render service and does not serve this codebase.
 
 ## Project structure
 
